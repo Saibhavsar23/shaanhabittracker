@@ -13,8 +13,12 @@ const fmt = (tz, date) => {
 };
 const wdOf = key => { const [y, m, d] = key.split('-').map(Number); return (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7; }; // Mon=0
 const pick = a => a[Math.floor(Math.random() * a.length)];
+const _dk = k => { const [y, m, d] = k.split('-').map(Number); return Date.UTC(y, m - 1, d); };
+const _add = (k, n) => new Date(_dk(k) + n * 864e5).toISOString().slice(0, 10);
+const _allowed = (a, b, skip, wdf) => { const n = Math.round((_dk(b) - _dk(a)) / 864e5); if (n <= 0) return 0; const full = Math.floor(n / 7); let c = full * (7 - skip.length); for (let i = full * 7; i < n; i++) if (!skip.includes(wdf(_add(a, i)))) c++; return c; };
 const sched = (t, k) => {
   if (t.archived || t.type === 'fixed') return false;
+  if (t.every > 0) { const a = t.anchor || t.createdDate || k, sk = t.skip || []; if (k < a || (t.endDate && k > t.endDate) || sk.includes(wdOf(k)) || sk.length >= 7) return false; return _allowed(a, k, sk, wdOf) % t.every === 0; }
   if (t.rep && t.rep.length) return !(t.createdDate && k < t.createdDate) && !(t.endDate && k > t.endDate) && t.rep.includes(wdOf(k));
   return t.date === k;
 };
