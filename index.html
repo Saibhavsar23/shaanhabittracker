@@ -452,6 +452,9 @@
     .wday{position:relative}.dadd{position:absolute;top:6px;right:6px;width:26px;height:26px;font-size:15px;border-radius:8px}
     .wday header{padding-right:28px}.wday .task{padding-bottom:20px}
   }
+  .plansec{margin-top:14px;padding:10px 12px 12px;border:2px dashed #b9d9f5;border-radius:16px;background:#f3f9ff}
+  .plansec .plt{font-size:14px;font-weight:900;color:var(--blue-d)}
+  .task.plan .rep{display:inline-block;margin-top:3px}
 </style>
 </head>
 <body>
@@ -1749,9 +1752,9 @@ function viewFitness() {
   const stat = (l, v) => '<div class="fs"><small>' + l + '</small><b>' + v + '</b></div>';
   let h = '<div class="fhead"><div><div class="ring" style="--p:' + Math.min(100, Math.round(n / goal * 100)) + '"><div>' + n + '/' + goal + '</div></div><small class="cap">' + (n >= goal ? '🎉 goal hit!' : 'weekly goal') + '</small></div><div class="fstats">' +
     stat('Distance', num(fw.km / unitKm(u)) + ' ' + u) + stat('Run time', fw.secs ? fmtDur(fw.secs) : '–') + stat('Calories', fw.cal ? String(fw.cal) : '–') + stat('Sets', String(fw.sets)) + '</div></div>';
-  if (!ro) h += '<div class="logrow"><button class="logbtn k-run" data-act="logRun"><i>🏃</i>Run</button><button class="logbtn k-lift" data-act="logLift"><i>🏋️</i>Lifting</button><button class="logbtn k-cali" data-act="logCali"><i>🤸</i>Bodyweight</button></div><button class="addfx" data-act="planDay" data-k="' + S.today + '">🗓️ + Plan a workout ahead</button>';
+  if (!ro) h += '<div class="logrow"><button class="logbtn k-run" data-act="logRun"><i>🏃</i>Run</button><button class="logbtn k-lift" data-act="logLift"><i>🏋️</i>Lifting</button><button class="logbtn k-cali" data-act="logCali"><i>🤸</i>Bodyweight</button></div><button class="addfx" data-act="planDay" data-k="' + S.today + '">🗓️ + Plan a workout (can repeat like a habit)</button>';
   const off = S.fitWk || 0;
-  h += weekBoard({ id: 'fit', off, go: 'fitWkGo', add: ro ? null : 'planDay', empty: 'Rest day', items: k => S.plans.filter(p => p.date === k).map(p => ({ done: false, html: planCard(p, ro) })).concat(S.workouts.filter(w => w.date === k).sort(byRecent).map(w => ({ done: true, html: workoutCard(w, ro) }))) });
+  h += weekBoard({ id: 'fit', off, go: 'fitWkGo', add: ro ? null : 'planDay', empty: 'Rest day', items: k => S.plans.filter(p => planOn(p, k) && !planDone(p, k)).map(p => ({ done: false, html: planCard(p, k, ro) })).concat(S.workouts.filter(w => w.date === k).sort(byRecent).map(w => ({ done: true, html: workoutCard(w, ro) }))) });
   const maxD = Math.max.apply(null, fw.perDay.concat([0.0001]));
   const bars = fw.keys.map((k, i) => {
     const d = fw.perDay[i] / unitKm(u), ht = fw.perDay[i] > 0 ? Math.max(6, Math.round(fw.perDay[i] / maxD * 80)) : 4;
@@ -1762,33 +1765,94 @@ function viewFitness() {
     '<div class="panel"><h2>Personal records <span>🏆</span></h2>' + (prs.length ? prs.map(r => '<div class="pr"><span>' + esc(r[0]) + '</span><span>' + esc(r[1]) + '</span></div>').join('') : '<div class="empty" style="padding:8px">Log a workout and your records show up here.</div>') + '</div></div>';
   return h;
 }
-function planCard(p, ro) {
-  const K = KIND[p.kind] || KIND.lift, late = p.date < S.today;
-  return '<div class="task plan' + (late ? ' late' : '') + '"' + (ro ? '' : ' data-act="planDo" data-id="' + p.id + '" tabindex="0" role="button"') + '><div class="ic" style="background:' + K[2] + '">' + K[0] + '</div><div class="tt"><b>' + esc(p.name || K[1]) + '</b><small>Planned ' + K[1].toLowerCase() + (p.notes ? ' · ' + esc(p.notes) : '') + (late ? ' · <span class="due">missed?</span>' : '') + '</small></div>' +
-    (ro ? '' : '<button class="more" data-act="planMore" data-id="' + p.id + '" aria-label="Edit">⋯</button>') + '<div class="check"></div></div>';
+/* A plan is a template: workout details + a repeat rule (once / weekdays / every N days).
+   Each day it lands on shows as a card; checking it off logs a real workout tagged fromPlan. */
+function planOn(p, k) {
+  if (p.skipDates && p.skipDates.indexOf(k) >= 0) return false;
+  return schedAny(Object.assign({}, p, { createdDate: p.date, anchor: p.anchor || p.date }), k);
 }
-let PL = null;
-function openPlanForm(p, date) {
-  PL = { id: p ? p.id : null, kind: p ? p.kind : 'run' };
-  openSheet('<h3>' + (p ? 'Edit plan ✏️' : 'Plan a workout 🗓️') + '</h3><label>Type</label><div class="seg" id="plKind"><button data-act="plKind" data-v="run">🏃 Run</button><button data-act="plKind" data-v="lift">🏋️ Lifting</button><button data-act="plKind" data-v="cali">🤸 Bodyweight</button></div>' +
-    '<label>What\'s the plan?</label><input id="plName" maxlength="40" placeholder="e.g. 4 mi easy, Leg day, 100 push-ups" value="' + esc(p ? p.name : '') + '">' +
-    '<label>Day</label><input id="plDate" type="date" value="' + (p ? p.date : date || S.today) + '">' + optLbl('Notes') + '<input id="plNotes" maxlength="120" value="' + esc(p ? p.notes || '' : '') + '">' +
-    '<p class="note" style="margin-top:6px">On the day, tap it to log how it went. It turns green and earns XP.</p><button class="btn" data-act="savePlan">' + (p ? 'Save' : 'Add to plan') + '</button><button class="btn alt" data-act="closeSheet">Cancel</button>');
-  syncPlan();
+const planDone = (p, k) => S.workouts.some(w => w.fromPlan === p.id && w.date === k);
+const planHasData = p => p.kind === 'run' ? (p.distKm > 0 || p.secs > 0) : !!(p.sets && p.sets.some(x => x.r > 0));
+function planSummary(p) {
+  if (p.kind === 'run') { const b = []; if (p.distKm > 0) b.push(num(p.distKm / unitKm(U())) + ' ' + U()); if (p.secs > 0) b.push(fmtDur(p.secs)); if (p.distKm > 0 && p.secs > 0) b.push(fmtPace(p.secs / (p.distKm / unitKm(U()))) + '/' + U()); return b.join(' · '); }
+  return p.sets && p.sets.length ? setsSummary(p) : '';
 }
-const syncPlan = () => document.querySelectorAll('#plKind button').forEach(b => b.classList.toggle('on', b.dataset.v === PL.kind));
-function savePlan() {
-  const date = $('#plDate').value; if (!date) return toast('Pick a day 📅');
-  const d = { plan: true, kind: PL.kind, name: $('#plName').value.trim(), date, notes: $('#plNotes').value.trim(), updatedAt: Date.now() };
-  if (!PL.id) d.createdAt = d.updatedAt;
-  B.set(ownerPath() + '/workouts/' + (PL.id || rid()), d).catch(() => toast('Couldn\'t save. Check your connection.'));
-  closeSheet(); tone(520, 0, .08, 'triangle', .12); buzz(12); toast(PL.id ? 'Saved ✓' : 'Planned! 🗓️');
+function planCard(p, k, ro) {
+  const K = KIND[p.kind] || KIND.lift, late = k < S.today, sum = planSummary(p);
+  const title = p.kind === 'run' ? (p.title || p.name || 'Run') : (p.name || K[1]);
+  return '<div class="task plan' + (late ? ' late' : '') + '"' + (ro ? '' : ' data-act="planDo" data-id="' + p.id + '" data-k="' + k + '" tabindex="0" role="button"') + '><div class="ic" style="background:' + K[2] + '">' + K[0] + '</div><div class="tt"><b>' + esc(title) + '</b><small>' + (sum ? esc(sum) : 'Planned ' + K[1].toLowerCase()) + (late ? ' · <span class="due">missed?</span>' : '') + '</small>' + repLabel(p) + '</div>' +
+    (ro ? '' : '<button class="more" data-act="planMore" data-id="' + p.id + '" data-k="' + k + '" aria-label="Options">⋯</button>') + '<div class="check"></div></div>';
 }
-/* checking off a plan = logging it; the plan doc becomes the real workout */
-function doPlan(id) {
+function openPlanChooser(k) {
+  openSheet('<h3>Plan a workout 🗓️</h3><p class="note">Set it up once. It can repeat on certain weekdays or every few days, and you just check it off.</p>' +
+    '<button class="pick" data-act="planKind" data-v="run" data-k="' + k + '">🏃 Run<small>Distance, time, pace</small></button><div style="height:10px"></div>' +
+    '<button class="pick" data-act="planKind" data-v="lift" data-k="' + k + '">🏋️ Lifting<small>Exercise, sets, reps, weight</small></button><div style="height:10px"></div>' +
+    '<button class="pick" data-act="planKind" data-v="cali" data-k="' + k + '">🤸 Bodyweight<small>Push-ups, pull-ups, planks…</small></button><button class="btn alt" data-act="closeSheet">Cancel</button>');
+}
+/* tap a plan = done as planned (logs it with the planned numbers) */
+function doPlan(id, k) {
   const p = S.plans.find(x => x.id === id); if (!p) return;
-  if (p.date > S.today) return toast('That\'s planned for ' + WD[wd(p.date)] + '. Check it off on the day 🙂');
-  if (p.kind === 'run') openRunForm(null, p); else openLiftForm(p.kind, null, null, p);
+  k = k || S.today;
+  if (k > S.today) return toast('That\'s planned for ' + WD[wd(k)] + '. Check it off on the day 🙂');
+  if (planDone(p, k)) return toast('Already done ✓');
+  if (!planHasData(p)) return logFromPlan(p, k);
+  FW = { id: null, kind: p.kind, unit: U(), wu: p.wu || WU(), fromPlan: p.id };
+  const d = p.kind === 'run'
+    ? { kind: 'run', date: k, distKm: p.distKm || 0, secs: p.secs || 0, cal: p.cal || null, title: p.title || p.name || '', notes: p.notes || '' }
+    : { kind: p.kind, date: k, name: p.name, key: exKey(p.name), timed: !!p.timed, wu: p.wu || WU(), sets: p.sets.filter(x => x.r > 0).map(x => ({ r: x.r, w: x.w || 0 })), notes: p.notes || '' };
+  commitWorkout(d);
+}
+function logFromPlan(p, k) {
+  const o = { src: p, date: k, fromPlan: p.id };
+  if (p.kind === 'run') openRunForm(null, o); else openLiftForm(p.kind, null, null, o);
+}
+function openPlanMenu(id, k) {
+  const p = S.plans.find(x => x.id === id); if (!p) return;
+  const K = KIND[p.kind] || KIND.lift, rpt = isRep(p);
+  openSheet('<h3>' + K[0] + ' ' + esc(p.kind === 'run' ? (p.title || p.name || 'Run') : (p.name || K[1])) + '</h3><p class="note">' + esc(dayLabel(k)) + (rpt ? ' · repeats' : '') + '</p>' +
+    (k <= S.today ? (planHasData(p) ? '<button class="btn" data-act="planDo" data-id="' + id + '" data-k="' + k + '">✓ Done as planned</button>' : '') + '<button class="btn" style="background:var(--blue);border-bottom-color:var(--blue-d)" data-act="planLog" data-id="' + id + '" data-k="' + k + '">✏️ Log with changes</button>' : '') +
+    (rpt ? '<button class="btn alt" data-act="planSkip" data-id="' + id + '" data-k="' + k + '">Skip just this day</button>' : '') +
+    '<button class="btn alt" data-act="planEdit" data-id="' + id + '">Edit plan' + (rpt ? ' (every day it repeats)' : '') + '</button><button class="btn red" data-act="planDel" data-id="' + id + '">Delete plan</button><button class="btn alt" data-act="closeSheet">Cancel</button>');
+}
+
+/* plan schedule section shared by the run + lift forms */
+function planSection(src, date) {
+  const t = src || {};
+  FW.pmode = t.every > 0 ? 'every' : (t.rep && t.rep.length ? 'week' : 'once');
+  FW.prep = (t.rep || []).slice(); FW.pskip = (t.skip || []).slice();
+  const dayBtns = (act, box) => '<div class="days" id="' + box + '">' + [6, 0, 1, 2, 3, 4, 5].map(i => '<button data-act="' + act + '" data-d="' + i + '" title="' + WD[i] + '">' + WD1[i] + '</button>').join('') + '</div>';
+  return '<div class="plansec"><b class="plt">🗓️ Plan</b><label>Repeat</label><div class="seg" id="pMode"><button data-act="pmode" data-v="once">Just once</button><button data-act="pmode" data-v="week">On weekdays</button><button data-act="pmode" data-v="every">Every few days</button></div>' +
+    '<div id="pWeekF"><label>Which days?</label>' + dayBtns('pday', 'pDays') + '</div>' +
+    '<div id="pEveryF"><label>Every how many days?</label><input id="pEvery" type="number" inputmode="numeric" min="1" max="60" value="' + (t.every || 2) + '"><label>Skip these days <span style="text-transform:none;font-weight:700">(they don\'t count)</span></label>' + dayBtns('pskip', 'pSkip') + '</div>' +
+    '<label id="pDateL">Day</label><input id="pDate" type="date" value="' + (t.date || date || S.today) + '"></div>';
+}
+function syncPlanSec() {
+  if (!$('#pMode')) return;
+  document.querySelectorAll('#pMode button').forEach(b => b.classList.toggle('on', b.dataset.v === FW.pmode));
+  document.querySelectorAll('#pDays button').forEach(b => b.classList.toggle('on', FW.prep.indexOf(+b.dataset.d) >= 0));
+  document.querySelectorAll('#pSkip button').forEach(b => b.classList.toggle('on', FW.pskip.indexOf(+b.dataset.d) >= 0));
+  $('#pWeekF').hidden = FW.pmode !== 'week'; $('#pEveryF').hidden = FW.pmode !== 'every';
+  $('#pDateL').textContent = FW.pmode === 'once' ? 'Day' : 'Starting on';
+}
+function readPlanSched() {
+  const date = $('#pDate').value || S.today, o = { date, rep: [], every: null, skip: [], anchor: null, endDate: null, archived: false };
+  if (FW.pmode === 'week') { if (!FW.prep.length) { toast('Pick at least one day'); return null; } o.rep = FW.prep.slice().sort(); }
+  if (FW.pmode === 'every') {
+    const n = parseInt($('#pEvery').value, 10); if (!(n >= 1 && n <= 60)) { toast('Pick between 1 and 60 days'); return null; }
+    if (FW.pskip.length >= 7) { toast('You can\'t skip every day'); return null; }
+    o.every = n; o.skip = FW.pskip.slice().sort(); o.anchor = date;
+  }
+  return o;
+}
+function savePlanTpl(d, again) {
+  const sc = readPlanSched(); if (!sc) return null;
+  const id = FW.tpl ? FW.tpl.id : rid(), data = Object.assign({}, d, sc, { plan: true, updatedAt: Date.now() });
+  if (!FW.tpl) data.createdAt = data.updatedAt;
+  B.set(ownerPath() + '/workouts/' + id, data).catch(() => toast('Couldn\'t save. Check your connection.'));
+  closeSheet(); tone(520, 0, .08, 'triangle', .12); tone(780, .06, .12, 'triangle', .12); buzz(12);
+  const nxt = []; for (let i = 0; i < 60 && nxt.length < 3; i++) { const k = addDays(S.today, i); if (planOn(data, k)) nxt.push(i === 0 ? 'today' : WD[wd(k)] + ' ' + parseKey(k).getDate()); }
+  toast((FW.tpl ? 'Plan saved ✓' : 'Planned! 🗓️') + (nxt.length ? ' Next: ' + nxt.join(', ') : ''));
+  return sc;
 }
 
 /* ---------- logging forms ---------- */
@@ -1796,7 +1860,7 @@ let FW = null;
 function openLogChooser() {
   openSheet('<h3>What did you do? 💥</h3><button class="pick" data-act="logRun">🏃 Run<small>Distance, time, pace, calories</small></button><div style="height:10px"></div>' +
     '<button class="pick" data-act="logLift">🏋️ Lifting<small>Exercise, sets, reps and weight</small></button><div style="height:10px"></div>' +
-    '<button class="pick" data-act="logCali">🤸 Bodyweight<small>Push-ups, pull-ups, planks and more</small></button><div style="height:10px"></div><button class="pick" data-act="planDay" data-k="' + S.today + '">🗓️ Plan one ahead<small>Put a workout on a future day</small></button><button class="btn alt" data-act="closeSheet">Cancel</button>');
+    '<button class="pick" data-act="logCali">🤸 Bodyweight<small>Push-ups, pull-ups, planks and more</small></button><div style="height:10px"></div><button class="pick" data-act="planDay" data-k="' + S.today + '">🗓️ Plan a workout<small>Set it once, repeat it like a habit</small></button><button class="btn alt" data-act="closeSheet">Cancel</button>');
 }
 const dateField = d => '<label>Date</label><input id="wDate" type="date" value="' + d + '" max="' + S.today + '">';
 const optLbl = t => '<label>' + t + ' <span style="text-transform:none;font-weight:700">(optional)</span></label>';
@@ -1818,22 +1882,31 @@ function syncRunUnit() {
   document.querySelectorAll('#rUnit button').forEach(b => b.classList.toggle('on', b.dataset.u === FW.unit));
   $('#rPU').textContent = FW.unit;
 }
-function openRunForm(w, plan) {
-  const o = w || null; FW = { id: o ? o.id : plan ? plan.id : null, fromPlan: !!plan, kind: 'run', orig: o, unit: U() };
-  const dist = o && o.distKm ? num(o.distKm / unitKm(U())) : '', secs = o ? (o.secs || 0) : 0, ps = o ? Math.round(paceOf(o)) : 0;
-  openSheet('<h3>' + (o ? 'Edit run ✏️' : 'Log a run 🏃') + '</h3>' +
+function openRunForm(w, opt) {
+  opt = opt || {};
+  const o = w || null, src = o || opt.src || null, pm = !!opt.planMode;
+  FW = { id: o ? o.id : null, kind: 'run', orig: o, unit: U(), fromPlan: opt.fromPlan || null, planMode: pm, tpl: opt.tpl || null };
+  const dist = src && src.distKm ? num(src.distKm / unitKm(U())) : '', secs = src ? (src.secs || 0) : 0, ps = src && src.distKm > 0 && src.secs > 0 ? Math.round(paceOf(src)) : 0;
+  openSheet('<h3>' + (pm ? (FW.tpl ? 'Edit run plan ✏️' : 'Plan a run 🗓️') : o ? 'Edit run ✏️' : 'Log a run 🏃') + '</h3>' +
+    (pm ? '<p class="note">Everything is optional except a title, distance or time.</p>' : '') +
     '<label>Distance</label><div class="row2"><input id="rDist" type="number" inputmode="decimal" step="any" min="0" placeholder="0.0" value="' + dist + '"><div class="seg" id="rUnit" style="flex:none;width:140px"><button data-act="runUnit" data-u="mi">mi</button><button data-act="runUnit" data-u="km">km</button></div></div>' +
     '<label>Time</label><div class="row3"><input id="rH" type="number" inputmode="numeric" min="0" placeholder="hr" value="' + (secs >= 3600 ? Math.floor(secs / 3600) : '') + '"><input id="rM" type="number" inputmode="numeric" min="0" placeholder="min" value="' + (secs ? Math.floor(secs % 3600 / 60) : '') + '"><input id="rS" type="number" inputmode="numeric" min="0" placeholder="sec" value="' + (secs ? secs % 60 : '') + '"></div>' +
     '<label>Pace per <span id="rPU">' + U() + '</span></label><div class="row2"><input id="rPM" type="number" inputmode="numeric" min="0" placeholder="min" value="' + (ps ? Math.floor(ps / 60) : '') + '"><input id="rPS" type="number" inputmode="numeric" min="0" placeholder="sec" value="' + (ps ? ps % 60 : '') + '"></div>' +
     '<p class="note" style="margin-top:6px">Fill any two of distance, time and pace and the third fills itself in.</p>' +
-    optLbl('Calories burned') + '<input id="rCal" type="number" inputmode="numeric" min="0" placeholder="e.g. 320" value="' + (o && o.cal ? o.cal : '') + '">' +
-    optLbl('Title') + '<input id="wTitle" maxlength="40" placeholder="Morning run" value="' + esc(o ? o.title : plan ? plan.name : '') + '">' +
-    dateField(o ? o.date : plan ? plan.date : S.today) + optLbl('Notes') + '<input id="wNotes" maxlength="120" placeholder="How did it feel?" value="' + esc(o ? o.notes : plan ? plan.notes || '' : '') + '">' +
-    '<button class="btn" data-act="saveRun">' + (o ? 'Save changes' : 'Log run') + '</button><button class="btn alt" data-act="closeSheet">Cancel</button>');
-  syncRunUnit();
+    optLbl('Calories burned') + '<input id="rCal" type="number" inputmode="numeric" min="0" placeholder="e.g. 320" value="' + (src && src.cal ? src.cal : '') + '">' +
+    (pm ? '<label>Title</label>' : optLbl('Title')) + '<input id="wTitle" maxlength="40" placeholder="' + (pm ? 'e.g. Easy run, Tempo, Long run' : 'Morning run') + '" value="' + esc(src ? src.title || src.name || '' : '') + '">' +
+    (pm ? planSection(FW.tpl, opt.date) : dateField(o ? o.date : opt.date || S.today)) + optLbl('Notes') + '<input id="wNotes" maxlength="120" placeholder="' + (pm ? 'e.g. keep it easy' : 'How did it feel?') + '" value="' + esc(src ? src.notes || '' : '') + '">' +
+    '<button class="btn" data-act="saveRun">' + (pm ? 'Save plan' : o ? 'Save changes' : 'Log run') + '</button><button class="btn alt" data-act="closeSheet">Cancel</button>');
+  syncRunUnit(); syncPlanSec();
 }
 function saveRun() {
   const v = runVals(), km = v.dist * unitKm(FW.unit), secs = Math.round(v.secs);
+  const cal0 = parseInt($('#rCal').value, 10), title0 = $('#wTitle').value.trim();
+  if (FW.planMode) {
+    if (!(km > 0) && !(secs > 0) && !title0) return toast('Give the plan a title, distance or time 🙂');
+    if (km > 500 || secs > 172800) return toast('That looks too big. Double-check the numbers.');
+    return savePlanTpl({ kind: 'run', distKm: km > 0 ? km : null, secs: secs > 0 ? secs : null, cal: cal0 > 0 ? cal0 : null, title: title0, name: title0, notes: $('#wNotes').value.trim() });
+  }
   if (!(km > 0) && !(secs > 0)) return toast('Add a distance or a time first 🙂');
   if (km > 500 || secs > 172800) return toast('That looks too big. Double-check the numbers.');
   const date = $('#wDate').value || S.today; if (date > S.today) return toast('That date is in the future');
@@ -1865,26 +1938,33 @@ function liftHint() {
   FW.last = w || null;
   el.innerHTML = w ? '<div class="lastbox"><span>Last time · ' + esc(dayLabel(w.date)) + ': <b>' + esc(setsSummary(w)) + '</b></span><button class="btn sm" data-act="useLast">Use</button></div>' : '';
 }
-function openLiftForm(kind, w, keep, plan) {
-  const o = w || null;
-  FW = { id: o ? o.id : plan ? plan.id : null, fromPlan: !!plan, kind, orig: o, timed: o ? !!o.timed : false, timedTouched: !!o, wu: o ? (o.wu || WU()) : (keep ? keep.wu : WU()), last: null };
-  openSheet('<h3>' + (o ? 'Edit ' : 'Log ') + (kind === 'lift' ? 'lifting 🏋️' : 'bodyweight 🤸') + '</h3>' +
-    '<label>Exercise</label><input id="fName" list="exList" maxlength="40" autocomplete="off" placeholder="' + (kind === 'lift' ? 'e.g. Bench Press' : 'e.g. Push-ups') + '" value="' + esc(o ? o.name : plan ? plan.name : '') + '"><datalist id="exList">' + exOptions(kind).map(n => '<option value="' + esc(n) + '">').join('') + '</datalist>' +
+function openLiftForm(kind, w, keep, opt) {
+  opt = opt || {};
+  const o = w || null, src = o || opt.src || null, pm = !!opt.planMode;
+  FW = { id: o ? o.id : null, kind, orig: o, timed: src ? !!src.timed : false, timedTouched: !!src, wu: src && src.wu ? src.wu : (keep ? keep.wu : WU()), last: null, fromPlan: opt.fromPlan || null, planMode: pm, tpl: opt.tpl || null };
+  openSheet('<h3>' + (pm ? (FW.tpl ? 'Edit plan ✏️' : 'Plan ' + (kind === 'lift' ? 'lifting 🏋️' : 'bodyweight 🤸')) : (o ? 'Edit ' : 'Log ') + (kind === 'lift' ? 'lifting 🏋️' : 'bodyweight 🤸')) + '</h3>' +
+    '<label>Exercise</label><input id="fName" list="exList" maxlength="40" autocomplete="off" placeholder="' + (kind === 'lift' ? 'e.g. Bench Press' : 'e.g. Push-ups') + '" value="' + esc(src ? src.name || '' : '') + '"><datalist id="exList">' + exOptions(kind).map(n => '<option value="' + esc(n) + '">').join('') + '</datalist>' +
     '<div id="lastHint"></div>' +
-    '<div style="display:flex;align-items:flex-end;justify-content:space-between;gap:8px;margin:12px 0 8px"><b style="font-size:12px;color:var(--muted);text-transform:uppercase">Sets</b><div style="display:flex;gap:6px;align-items:center">' +
+    '<div style="display:flex;align-items:flex-end;justify-content:space-between;gap:8px;margin:12px 0 8px"><b style="font-size:12px;color:var(--muted);text-transform:uppercase">Sets' + (pm ? ' (target)' : '') + '</b><div style="display:flex;gap:6px;align-items:center">' +
     (kind === 'cali' ? '<button class="fchip" id="timedBtn" data-act="timedTog">⏱ Timed</button>' : '') +
     '<div class="seg" id="wuSeg" style="width:110px"><button data-act="wuTog" data-u="lb">lb</button><button data-act="wuTog" data-u="kg">kg</button></div></div></div>' +
     '<div id="sets"></div><button class="btn alt" style="margin-top:0" data-act="addSet">+ Add set</button>' +
-    dateField(o ? o.date : plan ? plan.date : (keep ? keep.date : S.today)) + optLbl('Notes') + '<input id="wNotes" maxlength="120" placeholder="Felt strong?" value="' + esc(o ? o.notes : '') + '">' +
-    '<button class="btn" data-act="saveLift">' + (o ? 'Save changes' : 'Save') + '</button>' +
-    (o ? '' : '<button class="btn alt" style="margin-top:8px;border-color:var(--green);color:var(--green-d)" data-act="saveLiftMore">Save &amp; add another</button>') +
+    (pm ? planSection(FW.tpl || opt.sched, opt.date) : dateField(o ? o.date : opt.date || (keep ? keep.date : S.today))) + optLbl('Notes') + '<input id="wNotes" maxlength="120" placeholder="' + (pm ? 'e.g. slow on the way down' : 'Felt strong?') + '" value="' + esc(src ? src.notes || '' : '') + '">' +
+    '<button class="btn" data-act="saveLift">' + (pm ? 'Save plan' : o ? 'Save changes' : 'Save') + '</button>' +
+    (o || FW.tpl || opt.fromPlan ? '' : '<button class="btn alt" style="margin-top:8px;border-color:var(--green);color:var(--green-d)" data-act="saveLiftMore">' + (pm ? 'Save &amp; plan another exercise' : 'Save &amp; add another') + '</button>') +
     '<button class="btn alt" data-act="closeSheet">Cancel</button>');
-  renderSets(o ? o.sets.map(x => ({ r: x.r, w: x.w })) : [{}, {}, {}]);
-  syncLiftUI(); liftHint();
+  renderSets(src && src.sets && src.sets.length ? src.sets.map(x => ({ r: x.r, w: x.w })) : [{}, {}, {}]);
+  syncLiftUI(); liftHint(); syncPlanSec();
 }
 function saveLift(another) {
   const name = $('#fName').value.trim(); if (!name) return toast('What exercise was it?');
-  const sets = readSets().filter(x => x.r > 0); if (!sets.length) return toast('Add at least one set with reps');
+  const sets = readSets().filter(x => x.r > 0);
+  if (FW.planMode) {
+    const kind = FW.kind, wu = FW.wu, sc = savePlanTpl({ kind, name, key: exKey(name), timed: kind === 'cali' && FW.timed, wu, sets, notes: $('#wNotes').value.trim() });
+    if (sc && another) setTimeout(() => openLiftForm(kind, null, { wu }, { planMode: true, sched: sc, date: sc.date }), 80);
+    return;
+  }
+  if (!sets.length) return toast('Add at least one set with reps');
   const date = $('#wDate').value || S.today; if (date > S.today) return toast('That date is in the future');
   const d = { kind: FW.kind, date, name, key: exKey(name), timed: FW.kind === 'cali' && FW.timed, wu: FW.wu, sets, notes: $('#wNotes').value.trim() };
   commitWorkout(d);
@@ -1911,8 +1991,8 @@ function detectPRs(d, prev) {
   return out;
 }
 function commitWorkout(d) {
-  const P = S.profile, isNew = !FW.id || FW.fromPlan, id = FW.id || rid(), prev = S.workouts.filter(x => x.id !== id), patch = {}, notes = [];
-  d.updatedAt = Date.now(); d.plan = false; if (isNew) d.createdAt = d.updatedAt;
+  const P = S.profile, isNew = !FW.id, id = FW.id || rid(), prev = S.workouts.filter(x => x.id !== id), patch = {}, notes = [];
+  d.updatedAt = Date.now(); d.plan = false; if (FW.fromPlan) d.fromPlan = FW.fromPlan; if (isNew) d.createdAt = d.updatedAt;
   if (FW.kind === 'run' && FW.unit !== U()) patch.unit = FW.unit;
   if (FW.kind !== 'run' && FW.wu !== WU()) patch.wunit = FW.wu;
   let gain = 0, prs = [];
@@ -2010,11 +2090,18 @@ const ACT = {
   hwWkGo: el => { S.hwWk = el.dataset.d === 'reset' ? 0 : (S.hwWk || 0) + +el.dataset.d; renderAll(); },
   fitWkGo: el => { S.fitWk = el.dataset.d === 'reset' ? 0 : (S.fitWk || 0) + +el.dataset.d; renderAll(); },
   hwAddDay: el => { S.hwAddDate = el.dataset.k; openHwForm(null); },
-  planDay: el => openPlanForm(null, el.dataset.k), planDo: el => doPlan(el.dataset.id),
-  planMore: el => { const p = S.plans.find(x => x.id === el.dataset.id); if (p) openSheet('<h3>' + KIND[p.kind][0] + ' ' + esc(p.name || KIND[p.kind][1]) + '</h3><p class="note">Planned for ' + esc(dayLabel(p.date)) + '</p><button class="btn" data-act="planDo" data-id="' + p.id + '">✓ Log it now</button><button class="btn" style="background:var(--blue);border-bottom-color:var(--blue-d)" data-act="planEdit" data-id="' + p.id + '">Edit plan</button><button class="btn red" data-act="planDel" data-id="' + p.id + '">Delete</button><button class="btn alt" data-act="closeSheet">Cancel</button>'); },
-  planEdit: el => { const p = S.plans.find(x => x.id === el.dataset.id); if (p) openPlanForm(p); },
-  planDel: el => { B.del(ownerPath() + '/workouts/' + el.dataset.id).catch(() => {}); closeSheet(); toast('Deleted'); },
-  plKind: el => { PL.kind = el.dataset.v; syncPlan(); }, savePlan,
+  planDay: el => openPlanChooser(el.dataset.k || S.today),
+  planKind: el => { const k = el.dataset.k || S.today, v = el.dataset.v; if (v === 'run') openRunForm(null, { planMode: true, date: k }); else openLiftForm(v, null, null, { planMode: true, date: k }); },
+  planDo: el => doPlan(el.dataset.id, el.dataset.k),
+  planMore: el => openPlanMenu(el.dataset.id, el.dataset.k || S.today),
+  planLog: el => { const p = S.plans.find(x => x.id === el.dataset.id); if (p) logFromPlan(p, el.dataset.k); },
+  planSkip: el => { B.set(ownerPath() + '/workouts/' + el.dataset.id, { skipDates: B.union(el.dataset.k) }).catch(() => {}); closeSheet(); toast('Skipped ' + dayLabel(el.dataset.k)); },
+  planEdit: el => { const p = S.plans.find(x => x.id === el.dataset.id); if (!p) return; const o = { planMode: true, tpl: p, src: p }; if (p.kind === 'run') openRunForm(null, o); else openLiftForm(p.kind, null, null, o); },
+  planDel: el => { openSheet('<h3>Delete this plan?</h3><p class="note">Workouts you already logged from it stay.</p><button class="btn red" data-act="planDelYes" data-id="' + el.dataset.id + '">Yes, delete</button><button class="btn alt" data-act="closeSheet">Keep it</button>'); },
+  planDelYes: el => { B.del(ownerPath() + '/workouts/' + el.dataset.id).catch(() => {}); closeSheet(); toast('Plan deleted'); },
+  pmode: el => { FW.pmode = el.dataset.v; if (FW.pmode === 'week' && !FW.prep.length) FW.prep.push(wd($('#pDate').value || S.today)); syncPlanSec(); },
+  pday: el => { const d = +el.dataset.d, i = FW.prep.indexOf(d); if (i >= 0) FW.prep.splice(i, 1); else FW.prep.push(d); syncPlanSec(); },
+  pskip: el => { const d = +el.dataset.d, i = FW.pskip.indexOf(d); if (i >= 0) FW.pskip.splice(i, 1); else FW.pskip.push(d); syncPlanSec(); },
   hwToggle: el => hwToggle(el.dataset.id, el), hwMore: el => openHwMenu(el.dataset.id),
   editHw: el => { const h = S.homework.find(x => x.id === el.dataset.id); if (h) openHwForm(h); },
   askDelHw: el => askDelHw(el.dataset.id), doDelHw: el => doDelHw(el.dataset.id),
